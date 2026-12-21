@@ -6,11 +6,16 @@ dotenv.config();
 import app from "./app";
 import { connectDatabase } from "./config/database";
 
+import { initializeDemoMatch } from "./modules/match/services/match.initializer.js";
+
 const PORT = Number(process.env.PORT) || 5000;
 
 const startServer = async () => {
   try {
+
     await connectDatabase();
+
+    await initializeDemoMatch();
 
     app.listen(PORT, () => {
       console.log(
