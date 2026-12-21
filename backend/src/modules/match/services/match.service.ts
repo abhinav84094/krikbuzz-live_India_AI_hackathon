@@ -1,10 +1,13 @@
 import mongoose from "mongoose";
 import { Match } from "../models/match.model.js";
 import { Ball } from "../models/ball.model.js";
+
 import {
   processBall,
   BallInput,
 } from "./scoring.service.js";
+
+import { broadcastBall } from "../../realtime/websocket.server.js";
 
 export async function processMatchBall(
   matchId: string,
@@ -15,6 +18,7 @@ export async function processMatchBall(
   try {
     let result: any;
 
+    // Step 1: Database transaction
     await session.withTransaction(async () => {
       const match = await Match.findOne({ matchId }).session(session);
 
@@ -74,7 +78,33 @@ export async function processMatchBall(
       };
     });
 
+    // Step 2: Transaction successfully committed.
+    // Now broadcast the ball to connected fans.
+
+    if (result) {
+      broadcastBall({
+        type: "ball",
+        matchId: result.ball.matchId,
+        seq: result.ball.seq,
+
+        innings: result.ball.innings,
+        overNumber: result.ball.overNumber,
+        ballInOver: result.ball.ballInOver,
+
+        batsmanRuns: result.ball.batsmanRuns,
+        extras: result.ball.extras,
+
+        totalRuns: result.ball.totalRuns,
+        isWicket: result.ball.isWicket,
+        isLegalDelivery: result.ball.isLegalDelivery,
+
+        score: result.score,
+        runRate: result.runRate,
+      });
+    }
+
     return result;
+
   } finally {
     await session.endSession();
   }
