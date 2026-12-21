@@ -62,14 +62,14 @@ export async function simulateMatch(
   try {
     const matchId = String(req.params.id);
 
-    const { action } = req.body;
+    const action = req.body?.action;
 
-    if (action !== "start" && action !== "stop") {
-      res.status(400).json({
+    if (!action || !["start", "stop"].includes(action)) {
+    res.status(400).json({
         success: false,
         message: "Action must be start or stop",
-      });
-      return;
+    });
+    return;
     }
 
     if (action === "start") {
