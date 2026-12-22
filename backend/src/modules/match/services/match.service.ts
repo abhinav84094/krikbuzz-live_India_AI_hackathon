@@ -9,6 +9,8 @@ import {
 
 import { broadcastBall } from "../../realtime/websocket.server.js";
 
+import { evaluateOverPredictions } from "../../prediction/services/evaluation.service.js";
+
 export async function processMatchBall(
   matchId: string,
   ballInput: BallInput
@@ -45,6 +47,14 @@ export async function processMatchBall(
         legalBalls: match.legalBalls,
       });
 
+      const previousOver = Math.floor(match.legalBalls / 6);
+      const newOver = Math.floor(scoreResult.score.legalBalls / 6);
+
+      const completedOver =
+        scoreResult.isLegalDelivery && newOver > previousOver
+          ? previousOver
+          : null;
+
       const ball = new Ball({
         matchId,
         innings: match.innings,
@@ -75,6 +85,7 @@ export async function processMatchBall(
         ball,
         score: scoreResult.score,
         runRate: scoreResult.runRate,
+        completedOver,
       };
     });
 
@@ -101,6 +112,34 @@ export async function processMatchBall(
         score: result.score,
         runRate: result.runRate,
       });
+    }
+
+    if (result?.completedOver !== null && result?.completedOver !== undefined) {
+      try {
+        const overBalls = await Ball.find({
+          matchId,
+          innings: result.ball.innings,
+          overNumber: result.completedOver,
+        });
+
+        const actualRuns = overBalls.reduce(
+          (total, ball) => total + ball.totalRuns,
+          0
+        );
+
+        await evaluateOverPredictions(
+          matchId,
+          result.ball.innings,
+          result.completedOver + 1,
+          actualRuns
+        );
+
+        console.log(
+          `[${matchId}] Over ${result.completedOver + 1} completed. Predictions evaluated.`
+        );
+      } catch (error) {
+        console.error("Prediction evaluation failed:", error);
+      }
     }
 
     return result;

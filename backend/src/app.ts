@@ -9,6 +9,8 @@ import { errorHandler } from "./middleware/error.middleware";
 
 import matchRoutes from "./modules/match/routes/match.routes.js";
 
+import predictionRoutes from "./modules/prediction/routes/prediction.routes.js";
+
 const app = express();
 
 app.use(helmet());
@@ -23,6 +25,8 @@ app.use("/api/health", healthRoutes);
 app.use("/api/auth", authRoutes);
 
 app.use("/api/matches", matchRoutes);
+
+app.use("/api/matches", predictionRoutes);
 
 app.use(errorHandler);
 
