@@ -1,5 +1,7 @@
 import { Router } from "express";
 
+import { askMatch } from "../../ai/controllers/ask-match.controller.js";
+
 import {
   getMatches,
   getMatchBalls,
@@ -23,5 +25,7 @@ router.post(
   requireAdmin,
   simulateMatch
 );
+
+router.post("/:id/ask", askMatch);
 
 export default router;

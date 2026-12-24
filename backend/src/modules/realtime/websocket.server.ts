@@ -177,3 +177,26 @@ export function broadcastChat(event: {
     }
   }
 }
+
+
+
+export function broadcastCommentary(event: {
+  type: "commentary";
+  matchId: string;
+  data: {
+    innings: number;
+    seq: number;
+    text: string;
+  };
+}) {
+  const payload = JSON.stringify(event);
+
+  for (const [client, metadata] of clients.entries()) {
+    if (
+      metadata.matchId === event.matchId &&
+      client.readyState === WebSocket.OPEN
+    ) {
+      client.send(payload);
+    }
+  }
+}

@@ -2,7 +2,7 @@ import { processMatchBall } from "../services/match.service.js";
 import { BallInput } from "../services/scoring.service.js";
 
 const MATCH_ID = "demo";
-const INTERVAL = 3000;
+const INTERVAL = 20000;
 
 const activeSimulators = new Map<string, NodeJS.Timeout>();
 

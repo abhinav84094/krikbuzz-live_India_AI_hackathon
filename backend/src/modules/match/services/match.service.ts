@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { Match } from "../models/match.model.js";
 import { Ball } from "../models/ball.model.js";
+import { processCommentaryInBackground } from "../../ai/services/commentary.processor.js";
 
 import {
   processBall,
@@ -112,7 +113,35 @@ export async function processMatchBall(
         score: result.score,
         runRate: result.runRate,
       });
+
+
+
+      // Step 3: Generate AI commentary asynchronously.
+      // This must never block the live ball broadcast.
+
+      void processCommentaryInBackground({
+        matchId,
+        innings: result.ball.innings,
+        seq: result.ball.seq,
+        ball: {
+          overNumber: result.ball.overNumber,
+          ballInOver: result.ball.ballInOver,
+          batsmanRuns: result.ball.batsmanRuns,
+          totalRuns: result.ball.totalRuns,
+          isWicket: result.ball.isWicket,
+          wicketType: result.ball.wicketType,
+          isLegalDelivery: result.ball.isLegalDelivery,
+          totalScore: result.score.totalRuns,
+          wickets: result.score.wickets,
+          legalBalls: result.score.legalBalls,
+          runRate: result.runRate,
+        },
+      });
+
+      
     }
+
+    
 
     if (result?.completedOver !== null && result?.completedOver !== undefined) {
       try {
