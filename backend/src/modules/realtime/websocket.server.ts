@@ -153,3 +153,27 @@ export function broadcastBall(event: BallEvent): void {
     }
   }
 }
+
+
+export function broadcastChat(event: {
+  type: "chat";
+  matchId: string;
+  data: {
+    _id: string;
+    userId: string;
+    name: string;
+    message: string;
+    createdAt: Date;
+  };
+}) {
+  const payload = JSON.stringify(event);
+
+  for (const [client, metadata] of clients.entries()) {
+    if (
+      metadata.matchId === event.matchId &&
+      client.readyState === WebSocket.OPEN
+    ) {
+      client.send(payload);
+    }
+  }
+}

@@ -5,6 +5,8 @@ import { getChatMessages } from "../services/chat.service.js";
 import { createChatMessage } from "../services/chat.service.js";
 import { Match } from "../../match/models/match.model.js";
 
+import { broadcastChat } from "../../realtime/websocket.server.js";
+
 const historyQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).optional(),
   before: z.string().datetime().optional(),
@@ -72,6 +74,25 @@ export async function sendChatMessage(
       userId,
       message,
     });
+
+    const populatedUser = savedMessage?.userId as unknown as {
+      _id: { toString(): string };
+      name: string;
+    };
+
+    if (savedMessage) {
+      broadcastChat({
+        type: "chat",
+        matchId,
+        data: {
+          _id: savedMessage._id.toString(),
+          userId: populatedUser._id.toString(),
+          name: populatedUser.name,
+          message: savedMessage.message,
+          createdAt: savedMessage.createdAt,
+        },
+      });
+    }
 
     return res.status(201).json({
       success: true,
