@@ -1,0 +1,124 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { connectToMatch } from "@/lib/websocket";
+import type { Match } from "@/types/match";
+
+interface Props {
+  initialMatch: Match;
+}
+
+interface BallEvent {
+  type: "ball";
+  matchId: string;
+  seq: number;
+  score: {
+    totalRuns: number;
+    wickets: number;
+    legalBalls: number;
+  };
+  runRate: number;
+}
+
+export default function LiveMatchCard({ initialMatch }: Props) {
+  const [match, setMatch] = useState(initialMatch);
+  const [runRate, setRunRate] = useState(0);
+  const [connection, setConnection] = useState("connecting");
+
+  useEffect(() => {
+    if (match.status !== "live") return;
+
+    const socket = connectToMatch(
+      match.matchId,
+      match.legalBalls > 0 ? 0 : 0,
+      (rawData) => {
+        const event = rawData as BallEvent;
+
+        if (event.type !== "ball" || event.matchId !== match.matchId) {
+            return;
+        }
+
+        // Prevent crash if the event doesn't contain score
+        if (!event.score) {
+            console.warn("Ball event received without score:", event);
+            return;
+        }
+
+        setMatch((current) => ({
+            ...current,
+            totalRuns: event.score.totalRuns,
+            wickets: event.score.wickets,
+            legalBalls: event.score.legalBalls,
+        }));
+
+        setRunRate(event.runRate);
+        }
+    );
+
+    socket.onopen = () => setConnection("connected");
+    socket.onclose = () => setConnection("disconnected");
+
+    return () => {
+      socket.close();
+    };
+  }, [match.matchId, match.status]);
+
+  const overs = Math.floor(match.legalBalls / 6);
+  const balls = match.legalBalls % 6;
+
+  const currentRunRate =
+    runRate ||
+    (match.legalBalls > 0
+      ? (match.totalRuns / match.legalBalls) * 6
+      : 0);
+
+  return (
+    <div className="max-w-xl rounded-2xl border border-slate-800 bg-slate-900 p-6">
+      <div className="mb-5 flex items-center justify-between">
+        <div>
+          <p className="text-sm text-slate-400">{match.format} Cricket</p>
+          <h2 className="text-xl font-bold">{match.title}</h2>
+        </div>
+
+        <span
+          className={`text-xs font-bold ${
+            connection === "connected"
+              ? "text-green-400"
+              : "text-yellow-400"
+          }`}
+        >
+          {connection === "connected"
+            ? "● LIVE"
+            : "● CONNECTING"}
+        </span>
+      </div>
+
+      <p className="text-lg font-semibold">{match.battingTeam}</p>
+
+      <div className="my-3 flex items-baseline gap-3">
+        <span className="text-5xl font-bold tracking-tight">
+          {match.totalRuns}/{match.wickets}
+        </span>
+        <span className="text-slate-400">
+          {overs}.{balls} Overs
+        </span>
+      </div>
+
+      <div className="mt-5 grid grid-cols-2 gap-4 border-t border-slate-800 pt-4">
+        <div>
+          <p className="text-xs text-slate-400">Run Rate</p>
+          <p className="text-xl font-semibold">
+            {currentRunRate.toFixed(2)}
+          </p>
+        </div>
+
+        <div>
+          <p className="text-xs text-slate-400">Bowling</p>
+          <p className="text-xl font-semibold">
+            {match.bowlingTeam}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
