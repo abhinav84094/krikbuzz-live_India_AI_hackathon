@@ -6,7 +6,12 @@ import { useEffect, useRef, useState } from "react";
 import { connectToMatch } from "@/lib/websocket";
 import { getMatchBalls } from "@/lib/match-api";
 
-import type { BallEvent, HistoricalBall } from "@/types/ball";
+import type {
+  BallEvent,
+  HistoricalBall,
+  MatchSocketEvent,
+} from "@/types/ball";
+
 import type { Match } from "@/types/match";
 
 interface Props {
@@ -23,6 +28,9 @@ export default function LiveMatchCard({ initialMatch }: Props) {
   >("connecting");
 
   const [recentBalls, setRecentBalls] = useState<HistoricalBall[]>([]);
+
+  const [commentary, setCommentary] = useState<string | null>(null);
+  const [commentarySequence, setCommentarySequence] = useState<number | null>(null);
 
   const [loadingBalls, setLoadingBalls] = useState(true);
   const [ballsError, setBallsError] = useState(false);
@@ -41,7 +49,6 @@ export default function LiveMatchCard({ initialMatch }: Props) {
         setLoadingBalls(true);
         setBallsError(false);
 
-        // Fetch historical deliveries.
         const balls = await getMatchBalls(
           initialMatch.matchId,
           0
@@ -49,12 +56,10 @@ export default function LiveMatchCard({ initialMatch }: Props) {
 
         if (cancelled) return;
 
-        // Sort deliveries by sequence.
         const sortedBalls = [...balls].sort(
           (a, b) => a.seq - b.seq
         );
 
-        // Identify the latest sequence.
         const latestSequence =
           sortedBalls.length > 0
             ? sortedBalls[sortedBalls.length - 1].seq
@@ -62,12 +67,9 @@ export default function LiveMatchCard({ initialMatch }: Props) {
 
         lastSequence.current = latestSequence;
 
-        // Display only the latest 12 deliveries.
         setRecentBalls(sortedBalls.slice(-12));
-
         setLoadingBalls(false);
 
-        // Connect after historical data is loaded.
         if (initialMatch.status !== "live") return;
 
         socketConnection = connectToMatch({
@@ -81,14 +83,23 @@ export default function LiveMatchCard({ initialMatch }: Props) {
             }
           },
 
-          onMessage: (event) => {
+          onMessage: (event: MatchSocketEvent) => {
             if (
               cancelled ||
-              event.type !== "ball" ||
               event.matchId !== initialMatch.matchId
             ) {
               return;
             }
+
+            // Handle AI commentary events.
+            if (event.type === "commentary") {
+              setCommentary(event.text);
+              setCommentarySequence(event.seq);
+              return;
+            }
+
+            // Handle live ball events.
+            if (event.type !== "ball") return;
 
             const ball = event as BallEvent;
 
@@ -100,7 +111,6 @@ export default function LiveMatchCard({ initialMatch }: Props) {
               return;
             }
 
-            // Ignore already processed deliveries.
             if (ball.seq <= lastSequence.current) {
               return;
             }
@@ -116,7 +126,6 @@ export default function LiveMatchCard({ initialMatch }: Props) {
 
             setRunRate(ball.runRate);
 
-            // Convert WebSocket event to display format.
             const historicalBall: HistoricalBall = {
               _id: `${ball.innings}-${ball.seq}`,
               matchId: ball.matchId,
@@ -192,9 +201,7 @@ export default function LiveMatchCard({ initialMatch }: Props) {
 
   function getBallLabel(ball: HistoricalBall) {
     if (ball.isWicket) return "W";
-
     if (ball.totalRuns === 4) return "4";
-
     if (ball.totalRuns === 6) return "6";
 
     return String(ball.totalRuns);
@@ -274,7 +281,6 @@ export default function LiveMatchCard({ initialMatch }: Props) {
 
       {/* Recent Balls */}
       <div className="mt-6 border-t border-slate-800 pt-5">
-
         <div className="mb-4 flex items-center justify-between">
           <p className="text-sm font-semibold text-slate-400">
             RECENT BALLS
@@ -303,20 +309,40 @@ export default function LiveMatchCard({ initialMatch }: Props) {
               <div
                 key={`${ball.innings}-${ball.seq}`}
                 className={`flex h-10 w-10 items-center justify-center rounded-full text-sm font-bold ${getBallStyle(ball)}`}
-                title={`Over ${ball.overNumber + 1}, ball ${ball.ballInOver} | Sequence ${ball.seq}`}
+                title={`Over ${ball.overNumber + 1}, ball ${ball.ballInOver}`}
               >
                 {getBallLabel(ball)}
               </div>
             ))}
           </div>
         )}
+      </div>
 
-        <div className="mt-4 flex flex-wrap gap-4 text-xs text-slate-400">
-          <span>🔴 Wicket</span>
-          <span>🔵 Four</span>
-          <span>🟣 Six</span>
-          <span>⚫ Other</span>
+      {/* AI Commentary */}
+      <div className="mt-6 rounded-xl border border-slate-700 bg-slate-800/60 p-4">
+        <div className="mb-3 flex items-center gap-2">
+          <span className="text-lg">✨</span>
+
+          <p className="text-sm font-bold">
+            AI MATCH COMMENTARY
+          </p>
         </div>
+
+        {commentary ? (
+          <>
+            <p className="text-sm leading-6 text-slate-200">
+              {commentary}
+            </p>
+
+            <p className="mt-3 text-xs text-slate-500">
+              Commentary for delivery #{commentarySequence}
+            </p>
+          </>
+        ) : (
+          <p className="text-sm text-slate-400">
+            Waiting for AI commentary...
+          </p>
+        )}
       </div>
 
     </div>
