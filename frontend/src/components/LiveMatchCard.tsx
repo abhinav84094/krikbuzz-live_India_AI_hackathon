@@ -1,8 +1,12 @@
+
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+
 import { connectToMatch } from "@/lib/websocket";
-import type { BallEvent } from "@/types/ball";
+import { getMatchBalls } from "@/lib/match-api";
+
+import type { BallEvent, HistoricalBall } from "@/types/ball";
 import type { Match } from "@/types/match";
 
 interface Props {
@@ -11,59 +15,153 @@ interface Props {
 
 export default function LiveMatchCard({ initialMatch }: Props) {
   const [match, setMatch] = useState(initialMatch);
+
   const [runRate, setRunRate] = useState(0);
 
   const [connection, setConnection] = useState<
     "connecting" | "connected" | "disconnected"
   >("connecting");
 
+  const [recentBalls, setRecentBalls] = useState<HistoricalBall[]>([]);
+
+  const [loadingBalls, setLoadingBalls] = useState(true);
+  const [ballsError, setBallsError] = useState(false);
+
   const lastSequence = useRef(0);
 
   useEffect(() => {
-    if (initialMatch.status !== "live") return;
+    let cancelled = false;
 
-    const connection = connectToMatch({
-      matchId: initialMatch.matchId,
+    let socketConnection:
+      | ReturnType<typeof connectToMatch>
+      | null = null;
 
-      getLastSequence: () => lastSequence.current,
+    async function initializeMatch() {
+      try {
+        setLoadingBalls(true);
+        setBallsError(false);
 
-      onConnectionChange: setConnection,
+        // Fetch historical deliveries.
+        const balls = await getMatchBalls(
+          initialMatch.matchId,
+          0
+        );
 
-      onMessage: (event) => {
-        if (
-          event.type !== "ball" ||
-          event.matchId !== initialMatch.matchId
-        ) {
-          return;
+        if (cancelled) return;
+
+        // Sort deliveries by sequence.
+        const sortedBalls = [...balls].sort(
+          (a, b) => a.seq - b.seq
+        );
+
+        // Identify the latest sequence.
+        const latestSequence =
+          sortedBalls.length > 0
+            ? sortedBalls[sortedBalls.length - 1].seq
+            : 0;
+
+        lastSequence.current = latestSequence;
+
+        // Display only the latest 12 deliveries.
+        setRecentBalls(sortedBalls.slice(-12));
+
+        setLoadingBalls(false);
+
+        // Connect after historical data is loaded.
+        if (initialMatch.status !== "live") return;
+
+        socketConnection = connectToMatch({
+          matchId: initialMatch.matchId,
+
+          getLastSequence: () => lastSequence.current,
+
+          onConnectionChange: (status) => {
+            if (!cancelled) {
+              setConnection(status);
+            }
+          },
+
+          onMessage: (event) => {
+            if (
+              cancelled ||
+              event.type !== "ball" ||
+              event.matchId !== initialMatch.matchId
+            ) {
+              return;
+            }
+
+            const ball = event as BallEvent;
+
+            if (
+              !ball.score ||
+              typeof ball.seq !== "number"
+            ) {
+              console.warn("Invalid ball event:", event);
+              return;
+            }
+
+            // Ignore already processed deliveries.
+            if (ball.seq <= lastSequence.current) {
+              return;
+            }
+
+            lastSequence.current = ball.seq;
+
+            setMatch((current) => ({
+              ...current,
+              totalRuns: ball.score.totalRuns,
+              wickets: ball.score.wickets,
+              legalBalls: ball.score.legalBalls,
+            }));
+
+            setRunRate(ball.runRate);
+
+            // Convert WebSocket event to display format.
+            const historicalBall: HistoricalBall = {
+              _id: `${ball.innings}-${ball.seq}`,
+              matchId: ball.matchId,
+              innings: ball.innings,
+              seq: ball.seq,
+              overNumber: ball.overNumber,
+              ballInOver: ball.ballInOver,
+              batsmanRuns: ball.batsmanRuns,
+              totalRuns: ball.totalRuns,
+              isWicket: ball.isWicket,
+              isLegalDelivery: ball.isLegalDelivery,
+              extras:
+                typeof ball.extras === "object"
+                  ? ball.extras
+                  : {
+                      wides: 0,
+                      noBalls: 0,
+                      byes: 0,
+                      legByes: 0,
+                      penalty: 0,
+                    },
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            };
+
+            setRecentBalls((current) =>
+              [...current, historicalBall].slice(-12)
+            );
+          },
+        });
+      } catch (error) {
+        console.error("Failed to initialize match:", error);
+
+        if (!cancelled) {
+          setLoadingBalls(false);
+          setBallsError(true);
         }
+      }
+    }
 
-        const ball = event as BallEvent;
-
-        if (!ball.score || typeof ball.seq !== "number") {
-          console.warn("Invalid ball event:", event);
-          return;
-        }
-
-        // Ignore duplicate or old events.
-        if (ball.seq <= lastSequence.current) {
-          return;
-        }
-
-        lastSequence.current = ball.seq;
-
-        setMatch((current) => ({
-          ...current,
-          totalRuns: ball.score.totalRuns,
-          wickets: ball.score.wickets,
-          legalBalls: ball.score.legalBalls,
-        }));
-
-        setRunRate(ball.runRate);
-      },
-    });
+    initializeMatch();
 
     return () => {
-      connection.disconnect();
+      cancelled = true;
+      socketConnection?.disconnect();
     };
   }, [initialMatch.matchId, initialMatch.status]);
 
@@ -76,64 +174,151 @@ export default function LiveMatchCard({ initialMatch }: Props) {
       ? (match.totalRuns / match.legalBalls) * 6
       : 0);
 
-  return (
-    <div className="max-w-xl rounded-2xl border border-slate-800 bg-slate-900 p-6 text-white">
+  function getBallStyle(ball: HistoricalBall) {
+    if (ball.isWicket) {
+      return "bg-red-500 text-white";
+    }
 
-      <div className="mb-5 flex items-center justify-between">
+    if (ball.totalRuns === 4) {
+      return "bg-blue-500 text-white";
+    }
+
+    if (ball.totalRuns === 6) {
+      return "bg-purple-500 text-white";
+    }
+
+    return "bg-slate-800 text-white";
+  }
+
+  function getBallLabel(ball: HistoricalBall) {
+    if (ball.isWicket) return "W";
+
+    if (ball.totalRuns === 4) return "4";
+
+    if (ball.totalRuns === 6) return "6";
+
+    return String(ball.totalRuns);
+  }
+
+  return (
+    <div className="w-full max-w-xl rounded-2xl border border-slate-800 bg-slate-900 p-6 text-white shadow-xl">
+
+      {/* Match Header */}
+      <div className="mb-6 flex items-center justify-between">
         <div>
           <p className="text-sm text-slate-400">
             {match.format} Cricket
           </p>
 
-          <h2 className="text-xl font-bold">
+          <h2 className="mt-1 text-xl font-bold">
             {match.title}
           </h2>
         </div>
 
         <span
-          className={`text-xs font-bold ${
+          className={`rounded-full px-3 py-1 text-xs font-bold ${
             connection === "connected"
-              ? "text-green-400"
+              ? "bg-green-500/10 text-green-400"
               : connection === "connecting"
-              ? "text-yellow-400"
-              : "text-red-400"
+              ? "bg-yellow-500/10 text-yellow-400"
+              : "bg-red-500/10 text-red-400"
           }`}
         >
           ● {connection.toUpperCase()}
         </span>
       </div>
 
-      <p className="text-lg font-semibold">
-        {match.battingTeam}
-      </p>
+      {/* Scoreboard */}
+      <div>
+        <p className="text-lg font-semibold">
+          {match.battingTeam}
+        </p>
 
-      <div className="my-3 flex items-baseline gap-3">
-        <span className="text-5xl font-bold tracking-tight">
-          {match.totalRuns}/{match.wickets}
-        </span>
+        <div className="my-3 flex flex-wrap items-baseline gap-3">
+          <span className="text-5xl font-bold tracking-tight">
+            {match.totalRuns}/{match.wickets}
+          </span>
 
-        <span className="text-slate-400">
-          {overs}.{balls} Overs
-        </span>
+          <span className="text-slate-400">
+            {overs}.{balls} Overs
+          </span>
+        </div>
+
+        <p className="text-xs text-slate-500">
+          Innings {match.innings}
+        </p>
       </div>
 
-      <div className="mt-5 grid grid-cols-2 gap-4 border-t border-slate-800 pt-4">
-
+      {/* Match Statistics */}
+      <div className="mt-6 grid grid-cols-2 gap-4 border-t border-slate-800 pt-5">
         <div>
-          <p className="text-xs text-slate-400">Run Rate</p>
-          <p className="text-xl font-semibold">
+          <p className="text-xs text-slate-400">
+            Run Rate
+          </p>
+
+          <p className="mt-1 text-2xl font-semibold">
             {currentRunRate.toFixed(2)}
           </p>
         </div>
 
         <div>
-          <p className="text-xs text-slate-400">Bowling</p>
-          <p className="text-xl font-semibold">
+          <p className="text-xs text-slate-400">
+            Bowling
+          </p>
+
+          <p className="mt-1 text-xl font-semibold">
             {match.bowlingTeam}
           </p>
         </div>
-
       </div>
+
+      {/* Recent Balls */}
+      <div className="mt-6 border-t border-slate-800 pt-5">
+
+        <div className="mb-4 flex items-center justify-between">
+          <p className="text-sm font-semibold text-slate-400">
+            RECENT BALLS
+          </p>
+
+          <span className="text-xs text-slate-500">
+            Latest 12 deliveries
+          </span>
+        </div>
+
+        {loadingBalls ? (
+          <p className="text-sm text-slate-400">
+            Loading ball history...
+          </p>
+        ) : ballsError ? (
+          <p className="text-sm text-red-400">
+            Unable to load ball history.
+          </p>
+        ) : recentBalls.length === 0 ? (
+          <p className="text-sm text-slate-500">
+            No deliveries available yet.
+          </p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {recentBalls.map((ball) => (
+              <div
+                key={`${ball.innings}-${ball.seq}`}
+                className={`flex h-10 w-10 items-center justify-center rounded-full text-sm font-bold ${getBallStyle(ball)}`}
+                title={`Over ${ball.overNumber + 1}, ball ${ball.ballInOver} | Sequence ${ball.seq}`}
+              >
+                {getBallLabel(ball)}
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-4 flex flex-wrap gap-4 text-xs text-slate-400">
+          <span>🔴 Wicket</span>
+          <span>🔵 Four</span>
+          <span>🟣 Six</span>
+          <span>⚫ Other</span>
+        </div>
+      </div>
+
     </div>
   );
 }

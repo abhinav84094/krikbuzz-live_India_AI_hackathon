@@ -1,3 +1,33 @@
+
+export interface BallExtras {
+  wides: number;
+  noBalls: number;
+  byes: number;
+  legByes: number;
+  penalty: number;
+}
+
+export interface HistoricalBall {
+  _id: string;
+  matchId: string;
+  innings: number;
+  seq: number;
+  overNumber: number;
+  ballInOver: number;
+  batsmanRuns: number;
+  totalRuns: number;
+  isWicket: boolean;
+  isLegalDelivery: boolean;
+  extras: BallExtras;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BallsResponse {
+  success: boolean;
+  data: HistoricalBall[];
+}
+
 export interface BallEvent {
   type: "ball";
   matchId: string;
@@ -6,7 +36,7 @@ export interface BallEvent {
   overNumber: number;
   ballInOver: number;
   batsmanRuns: number;
-  extras: number;
+  extras: number | BallExtras;
   totalRuns: number;
   isWicket: boolean;
   isLegalDelivery: boolean;
