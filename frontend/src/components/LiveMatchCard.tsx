@@ -6,12 +6,15 @@ import { useEffect, useRef, useState } from "react";
 import { connectToMatch } from "@/lib/websocket";
 import { getMatchBalls } from "@/lib/match-api";
 
+import PredictionPanel from "@/components/PredictionPanel";
+
 import type {
   BallEvent,
   HistoricalBall,
   MatchSocketEvent,
 } from "@/types/ball";
 
+import Leaderboard from "@/components/Leaderboard";
 import type { Match } from "@/types/match";
 
 interface Props {
@@ -183,6 +186,9 @@ export default function LiveMatchCard({ initialMatch }: Props) {
       ? (match.totalRuns / match.legalBalls) * 6
       : 0);
 
+  // Human-readable next over number.
+  const nextOverNumber = Math.floor(match.legalBalls / 6) + 1;
+
   function getBallStyle(ball: HistoricalBall) {
     if (ball.isWicket) {
       return "bg-red-500 text-white";
@@ -344,6 +350,21 @@ export default function LiveMatchCard({ initialMatch }: Props) {
           </p>
         )}
       </div>
+
+      {/* Fan Predictions */}
+      {match.status === "live" && (
+        <PredictionPanel
+            key={`${match.matchId}-${match.innings}-${nextOverNumber}`}
+            matchId={match.matchId}
+            innings={match.innings}
+            overNumber={nextOverNumber}
+        />
+        )}
+
+      {/* Fan Leaderboard */}
+        {match.status === "live" && (
+        <Leaderboard matchId={match.matchId} />
+        )}
 
     </div>
   );
