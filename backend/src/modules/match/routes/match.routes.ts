@@ -6,6 +6,7 @@ import {
   getMatches,
   getMatchBalls,
   simulateMatch,
+  createMatch
 } from "../controllers/match.controller.js";
 
 import {
@@ -27,5 +28,12 @@ router.post(
 );
 
 router.post("/:id/ask", askMatch);
+
+router.post(
+  "/",
+  authenticate,
+  requireAdmin,
+  createMatch
+);
 
 export default router;

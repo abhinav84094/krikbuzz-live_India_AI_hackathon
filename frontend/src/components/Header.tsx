@@ -27,6 +27,16 @@ export default function Header() {
             <>
               {isAuthenticated && user ? (
                 <>
+                  {/* Admin Panel - Only visible to administrators */}
+                  {user.role === "admin" && (
+                    <Link
+                      href="/admin"
+                      className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-500"
+                    >
+                      Admin Panel
+                    </Link>
+                  )}
+
                   <div className="hidden text-right sm:block">
                     <p className="text-sm font-semibold">{user.name}</p>
                     <p className="text-xs capitalize text-slate-400">
