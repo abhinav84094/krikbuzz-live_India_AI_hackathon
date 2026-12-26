@@ -64,7 +64,21 @@ export interface ChatEvent {
   message: unknown;
 }
 
+export interface MatchLifecycleEvent {
+  type:
+    | "match_started"
+    | "innings_started"
+    | "innings_completed"
+    | "match_completed";
+
+  matchId: string;
+  innings: number;
+  reason?: string;
+  [key: string]: unknown;
+}
+
 export type MatchSocketEvent =
   | BallEvent
   | CommentaryEvent
-  | ChatEvent;
+  | ChatEvent
+  | MatchLifecycleEvent;

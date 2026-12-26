@@ -49,8 +49,7 @@ export async function processMatchBall(
         throw new Error("The current innings is not accepting deliveries");
       }
 
-      // Use one global sequence across both innings.
-      // This keeps WebSocket reconnect/replay cursors consistent.
+      // Maintain one global sequence across both innings.
       const lastBall = await Ball.findOne({ matchId })
         .sort({ seq: -1 })
         .session(session);
@@ -91,9 +90,43 @@ export async function processMatchBall(
 
       await ball.save({ session });
 
+      // Update the main match score.
       match.totalRuns = scoreResult.score.totalRuns;
       match.wickets = scoreResult.score.wickets;
       match.legalBalls = scoreResult.score.legalBalls;
+
+      const now = new Date();
+
+      // IMPORTANT: Synchronize inningsHistory after EVERY delivery.
+      // This keeps the innings scorecard consistent with the main scoreboard.
+      let currentHistory = match.inningsHistory.find(
+        (item) => item.inningsNumber === match.innings
+      );
+
+      if (!currentHistory) {
+        currentHistory = {
+          inningsNumber: match.innings,
+          battingTeam: match.battingTeam,
+          bowlingTeam: match.bowlingTeam,
+          totalRuns: 0,
+          wickets: 0,
+          legalBalls: 0,
+          status: "live",
+          startedAt: now,
+          declared: false,
+        };
+
+        match.inningsHistory.push(currentHistory);
+      }
+
+      currentHistory.totalRuns = match.totalRuns;
+      currentHistory.wickets = match.wickets;
+      currentHistory.legalBalls = match.legalBalls;
+      currentHistory.status = "live";
+
+      if (!currentHistory.startedAt) {
+        currentHistory.startedAt = match.actualStartAt || now;
+      }
 
       const inningsCompletion = checkInningsCompletion({
         format: match.format,
@@ -107,7 +140,6 @@ export async function processMatchBall(
         hasReachedTarget(scoreResult.score.totalRuns, match.target);
 
       let lifecycleEvent: any = null;
-      const now = new Date();
 
       // Successful chase: complete immediately.
       if (targetReached) {
@@ -119,17 +151,8 @@ export async function processMatchBall(
         match.winner = match.battingTeam;
         match.result = `${match.battingTeam} won by ${wicketsRemaining} wickets`;
 
-        const currentHistory = match.inningsHistory.find(
-          (item) => item.inningsNumber === match.innings
-        );
-
-        if (currentHistory) {
-          currentHistory.totalRuns = match.totalRuns;
-          currentHistory.wickets = match.wickets;
-          currentHistory.legalBalls = match.legalBalls;
-          currentHistory.status = "completed";
-          currentHistory.completedAt = now;
-        }
+        currentHistory.status = "completed";
+        currentHistory.completedAt = now;
 
         lifecycleEvent = {
           type: "match_completed",
@@ -140,27 +163,7 @@ export async function processMatchBall(
           result: match.result,
         };
       } else if (inningsCompletion.isComplete) {
-        // Update the current innings history.
-        let currentHistory = match.inningsHistory.find(
-          (item) => item.inningsNumber === match.innings
-        );
-
-        if (!currentHistory) {
-          currentHistory = {
-            inningsNumber: match.innings,
-            battingTeam: match.battingTeam,
-            bowlingTeam: match.bowlingTeam,
-            totalRuns: 0,
-            wickets: 0,
-            legalBalls: 0,
-            status: "live",
-            startedAt: now,
-            declared: false,
-          };
-
-          match.inningsHistory.push(currentHistory);
-        }
-
+        // Preserve the final score of the completed innings.
         currentHistory.totalRuns = match.totalRuns;
         currentHistory.wickets = match.wickets;
         currentHistory.legalBalls = match.legalBalls;
