@@ -196,14 +196,14 @@ export default function LiveMatchCard({ initialMatch }: Props) {
             }
 
             if (event.type === "chat") {
-              const incoming = event.message as ChatMessage;
+              const incoming = event.data;
 
               if (
                 incoming &&
                 typeof incoming._id === "string" &&
                 typeof incoming.message === "string"
               ) {
-                setIncomingChatMessage(incoming);
+                setIncomingChatMessage(incoming as ChatMessage);
               }
 
               return;

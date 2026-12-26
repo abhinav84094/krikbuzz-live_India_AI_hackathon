@@ -61,7 +61,16 @@ export interface CommentaryEvent {
 export interface ChatEvent {
   type: "chat";
   matchId: string;
-  message: unknown;
+  data: {
+    _id: string;
+    matchId: string;
+    userId: {
+      _id?: string;
+      name?: string;
+    };
+    message: string;
+    createdAt: string;
+  };
 }
 
 export interface MatchLifecycleEvent {
