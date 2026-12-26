@@ -1,8 +1,9 @@
+
 import { processMatchBall } from "../services/match.service.js";
 import { BallInput } from "../services/scoring.service.js";
 
-const MATCH_ID = "demo";
-const INTERVAL = 20000;
+const DEFAULT_MATCH_ID = "demo";
+const INTERVAL_MS = 30000;
 
 const activeSimulators = new Map<string, NodeJS.Timeout>();
 
@@ -17,7 +18,6 @@ function generateRandomBall(): BallInput {
     penalty: 0,
   };
 
-  // Wide delivery
   if (random < 0.05) {
     extras.wides = 1;
 
@@ -28,7 +28,6 @@ function generateRandomBall(): BallInput {
     };
   }
 
-  // No-ball delivery
   if (random < 0.09) {
     extras.noBalls = 1;
 
@@ -39,7 +38,6 @@ function generateRandomBall(): BallInput {
     };
   }
 
-  // Normal delivery
   const outcomes = [0, 0, 0, 1, 1, 2, 2, 3, 4, 4, 6];
 
   const batsmanRuns =
@@ -55,28 +53,53 @@ function generateRandomBall(): BallInput {
   };
 }
 
-export function startBallSimulator(matchId = MATCH_ID) {
+export function isSimulatorRunning(matchId: string): boolean {
+  return activeSimulators.has(matchId);
+}
+
+export function startBallSimulator(matchId = DEFAULT_MATCH_ID) {
   if (activeSimulators.has(matchId)) {
     throw new Error("Simulator is already running");
   }
 
-  const interval = setInterval(async () => {
-    try {
-      const ball = generateRandomBall();
+  let stopped = false;
 
-      const result = await processMatchBall(matchId, ball);
+  const runNextBall = async () => {
+    if (stopped) return;
+
+    try {
+      const result = await processMatchBall(
+        matchId,
+        generateRandomBall()
+      );
 
       console.log(
-        `[${matchId}] ${result.ball.seq} | Score: ${result.score.totalRuns}/${result.score.wickets}`
+        `[${matchId}] Innings ${result.ball.innings} | ` +
+        `Seq ${result.ball.seq} | ` +
+        `${result.score.totalRuns}/${result.score.wickets}`
       );
-    } catch (error) {
-      console.error("Simulator error:", error);
 
+      if (
+        result.lifecycleEvent?.type === "innings_completed" ||
+        result.lifecycleEvent?.type === "match_completed"
+      ) {
+        stopBallSimulator(matchId);
+        return;
+      }
+
+      if (!stopped) {
+        const timeout = setTimeout(runNextBall, INTERVAL_MS);
+        activeSimulators.set(matchId, timeout);
+      }
+    } catch (error) {
+      console.error(`[${matchId}] Simulator error:`, error);
       stopBallSimulator(matchId);
     }
-  }, INTERVAL);
+  };
 
-  activeSimulators.set(matchId, interval);
+  const initialTimeout = setTimeout(runNextBall, INTERVAL_MS);
+
+  activeSimulators.set(matchId, initialTimeout);
 
   return {
     message: "Ball simulator started",
@@ -84,20 +107,16 @@ export function startBallSimulator(matchId = MATCH_ID) {
   };
 }
 
-export function stopBallSimulator(matchId = MATCH_ID) {
-  const interval = activeSimulators.get(matchId);
+export function stopBallSimulator(matchId = DEFAULT_MATCH_ID) {
+  const timeout = activeSimulators.get(matchId);
 
-  if (!interval) {
-    return {
-      message: "Simulator is not running",
-    };
+  if (timeout) {
+    clearTimeout(timeout);
+    activeSimulators.delete(matchId);
   }
-
-  clearInterval(interval);
-  activeSimulators.delete(matchId);
 
   return {
     message: "Ball simulator stopped",
     matchId,
   };
-}                                       
+}

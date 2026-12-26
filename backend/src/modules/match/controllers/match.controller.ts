@@ -1,11 +1,12 @@
 
 import { Request, Response, NextFunction } from "express";
+
 import { Match } from "../models/match.model.js";
 import { Ball } from "../models/ball.model.js";
-import {
-  startBallSimulator,
-  stopBallSimulator,
-} from "../simulator/ball.simulator.js";
+
+import { stopBallSimulator } from "../simulator/ball.simulator.js";
+import { startMatchNow } from "../services/match-lifecycle.scheduler.js";
+import { getInitialInningsHistory } from "../services/match-lifecycle.service.js";
 
 export async function createMatch(
   req: Request,
@@ -19,9 +20,9 @@ export async function createMatch(
       format,
       battingTeam,
       bowlingTeam,
+      scheduledStartAt,
     } = req.body;
 
-    // Required field validation
     if (
       !matchId ||
       !title ||
@@ -37,7 +38,6 @@ export async function createMatch(
       return;
     }
 
-    // Validate field types
     if (
       typeof matchId !== "string" ||
       typeof title !== "string" ||
@@ -51,7 +51,6 @@ export async function createMatch(
       return;
     }
 
-    // Normalize input
     const normalizedMatchId = matchId.trim();
     const normalizedTitle = title.trim();
     const normalizedBattingTeam = battingTeam.trim();
@@ -70,13 +69,11 @@ export async function createMatch(
       return;
     }
 
-    // Validate match format
-    const allowedFormats = ["T20", "ODI", "TEST"];
-
-    if (!allowedFormats.includes(format)) {
+    // Only T20 and ODI are supported in this release.
+    if (!["T20", "ODI"].includes(format)) {
       res.status(400).json({
         success: false,
-        message: "Format must be T20, ODI or TEST",
+        message: "Only T20 and ODI formats are currently supported",
       });
       return;
     }
@@ -92,7 +89,28 @@ export async function createMatch(
       return;
     }
 
-    // Check duplicate match ID
+    let parsedStartAt: Date | undefined;
+
+    if (scheduledStartAt !== undefined && scheduledStartAt !== null && scheduledStartAt !== "") {
+      parsedStartAt = new Date(scheduledStartAt);
+
+      if (Number.isNaN(parsedStartAt.getTime())) {
+        res.status(400).json({
+          success: false,
+          message: "Invalid scheduledStartAt date",
+        });
+        return;
+      }
+
+      if (parsedStartAt.getTime() <= Date.now()) {
+        res.status(400).json({
+          success: false,
+          message: "Scheduled start time must be in the future",
+        });
+        return;
+      }
+    }
+
     const existingMatch = await Match.findOne({
       matchId: normalizedMatchId,
     });
@@ -105,18 +123,26 @@ export async function createMatch(
       return;
     }
 
-    // Create match with safe initial values
+    const inningsHistory = getInitialInningsHistory(
+      normalizedBattingTeam,
+      normalizedBowlingTeam
+    );
+
     const match = await Match.create({
       matchId: normalizedMatchId,
       title: normalizedTitle,
       format,
       status: "upcoming",
+      lifecycleStatus: "scheduled",
       innings: 1,
       battingTeam: normalizedBattingTeam,
       bowlingTeam: normalizedBowlingTeam,
       totalRuns: 0,
       wickets: 0,
       legalBalls: 0,
+      inningsHistory,
+      scheduledStartAt: parsedStartAt,
+      emergencyStopped: false,
     });
 
     res.status(201).json({
@@ -125,7 +151,6 @@ export async function createMatch(
       data: match,
     });
   } catch (error: any) {
-    // Handle duplicate-key race condition
     if (error?.code === 11000) {
       res.status(409).json({
         success: false,
@@ -195,7 +220,7 @@ export async function simulateMatch(
     const matchId = String(req.params.id);
     const action = req.body?.action;
 
-    if (!action || !["start", "stop"].includes(action)) {
+    if (!["start", "stop"].includes(action)) {
       res.status(400).json({
         success: false,
         message: "Action must be start or stop",
@@ -203,14 +228,57 @@ export async function simulateMatch(
       return;
     }
 
-    const result =
-      action === "start"
-        ? startBallSimulator(matchId)
-        : stopBallSimulator(matchId);
+    const match = await Match.findOne({ matchId });
+
+    if (!match) {
+      res.status(404).json({
+        success: false,
+        message: "Match not found",
+      });
+      return;
+    }
+
+    if (action === "start") {
+      const result = await startMatchNow(matchId);
+
+      res.json({
+        success: true,
+        ...result,
+      });
+      return;
+    }
+
+    if (match.status !== "live") {
+      res.status(400).json({
+        success: false,
+        message: "Only a live match can be emergency stopped",
+      });
+      return;
+    }
+
+    if (
+      match.lifecycleStatus === "completed" ||
+      match.lifecycleStatus === "abandoned"
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "This match is no longer active",
+      });
+      return;
+    }
+
+    match.emergencyStopped = true;
+    await match.save();
+
+    stopBallSimulator(matchId);
 
     res.json({
       success: true,
-      ...result,
+      message: "Match simulator emergency stopped",
+      matchId,
+      status: match.status,
+      lifecycleStatus: match.lifecycleStatus,
+      emergencyStopped: true,
     });
   } catch (error) {
     next(error);

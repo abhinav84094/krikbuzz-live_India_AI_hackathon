@@ -1,3 +1,4 @@
+
 import { WebSocket, WebSocketServer } from "ws";
 import type { Server } from "http";
 import type { IncomingMessage } from "http";
@@ -18,24 +19,44 @@ interface ClientState {
   buffer: BallEvent[];
 }
 
+export type MatchLifecycleEvent = {
+  type:
+    | "match_started"
+    | "innings_started"
+    | "innings_completed"
+    | "match_completed";
+  matchId: string;
+  innings: number;
+  reason?: string;
+  [key: string]: unknown;
+};
+
 const clients = new Map<WebSocket, ClientState>();
 
 let wss: WebSocketServer;
 
-function sendEvent(ws: WebSocket, event: BallEvent): void {
+function sendEvent(
+  ws: WebSocket,
+  event: BallEvent
+): void {
   if (ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify(event));
   }
 }
 
-async function handleConnection(ws: WebSocket, request: IncomingMessage): Promise<void> {
+async function handleConnection(
+  ws: WebSocket,
+  request: IncomingMessage
+): Promise<void> {
   const requestUrl = new URL(
     request.url ?? "/",
     `http://${request.headers.host ?? "localhost"}`
   );
 
   const matchId = requestUrl.searchParams.get("matchId");
-  const sinceValue = requestUrl.searchParams.get("since") ?? "0";
+  const sinceValue =
+    requestUrl.searchParams.get("since") ?? "0";
+
   const since = Number(sinceValue);
 
   if (
@@ -53,7 +74,9 @@ async function handleConnection(ws: WebSocket, request: IncomingMessage): Promis
     buffer: [],
   });
 
-  console.log(`WebSocket connected: ${matchId}, since=${since}`);
+  console.log(
+    `WebSocket connected: ${matchId}, since=${since}`
+  );
 
   ws.on("close", () => {
     clients.delete(ws);
@@ -67,17 +90,16 @@ async function handleConnection(ws: WebSocket, request: IncomingMessage): Promis
 
   try {
     const missedBalls = await Ball.find({
-        matchId,
-        seq: { $gt: since },
+      matchId,
+      seq: { $gt: since },
     })
-        .sort({ seq: 1 })
-        .lean();
+      .sort({ seq: 1 })
+      .lean();
 
     let lastSentSeq = since;
 
-    // First send all missed balls in sequence order.
     for (const ball of missedBalls) {
-        const event: BallEvent = {
+      const event: BallEvent = {
         type: "ball",
         matchId,
         seq: ball.seq,
@@ -89,13 +111,13 @@ async function handleConnection(ws: WebSocket, request: IncomingMessage): Promis
         totalRuns: ball.totalRuns,
         isWicket: ball.isWicket,
         isLegalDelivery: ball.isLegalDelivery,
-        };
+      };
 
-        sendEvent(ws, event);
-        lastSentSeq = Math.max(lastSentSeq, ball.seq);
+      sendEvent(ws, event);
+
+      lastSentSeq = Math.max(lastSentSeq, ball.seq);
     }
 
-    // Now send live events buffered during replay.
     const state = clients.get(ws);
 
     if (!state) return;
@@ -103,19 +125,18 @@ async function handleConnection(ws: WebSocket, request: IncomingMessage): Promis
     state.buffer.sort((a, b) => a.seq - b.seq);
 
     for (const event of state.buffer) {
-        if (event.seq > lastSentSeq) {
+      if (event.seq > lastSentSeq) {
         sendEvent(ws, event);
         lastSentSeq = event.seq;
-        }
+      }
     }
 
     state.buffer = [];
     state.isReplaying = false;
-
-    } catch (error) {
+  } catch (error) {
     console.error("WebSocket replay error:", error);
     ws.close(1011, "Unable to load missed balls");
-    }
+  }
 }
 
 export function initializeWebSocket(server: Server): void {
@@ -133,7 +154,7 @@ export function initializeWebSocket(server: Server): void {
     }
 
     wss.handleUpgrade(request, socket, head, (ws) => {
-      handleConnection(ws, request);
+      void handleConnection(ws, request);
     });
   });
 
@@ -154,7 +175,6 @@ export function broadcastBall(event: BallEvent): void {
   }
 }
 
-
 export function broadcastChat(event: {
   type: "chat";
   matchId: string;
@@ -165,7 +185,7 @@ export function broadcastChat(event: {
     message: string;
     createdAt: Date;
   };
-}) {
+}): void {
   const payload = JSON.stringify(event);
 
   for (const [client, metadata] of clients.entries()) {
@@ -178,8 +198,6 @@ export function broadcastChat(event: {
   }
 }
 
-
-
 export function broadcastCommentary(event: {
   type: "commentary";
   matchId: string;
@@ -188,7 +206,22 @@ export function broadcastCommentary(event: {
     seq: number;
     text: string;
   };
-}) {
+}): void {
+  const payload = JSON.stringify(event);
+
+  for (const [client, metadata] of clients.entries()) {
+    if (
+      metadata.matchId === event.matchId &&
+      client.readyState === WebSocket.OPEN
+    ) {
+      client.send(payload);
+    }
+  }
+}
+
+export function broadcastLifecycleEvent(
+  event: MatchLifecycleEvent
+): void {
   const payload = JSON.stringify(event);
 
   for (const [client, metadata] of clients.entries()) {

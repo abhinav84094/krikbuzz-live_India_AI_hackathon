@@ -96,7 +96,13 @@ const ballSchema = new Schema<IBall>(
 // Every sequence number must be unique within an innings of a match.
 ballSchema.index(
   { matchId: 1, innings: 1, seq: 1 },
-  { unique: true }
+  { unique: true },
 );
+
+ballSchema.index({
+  matchId: 1,
+  innings: 1,
+  seq: 1,
+});
 
 export const Ball = mongoose.model<IBall>("Ball", ballSchema);

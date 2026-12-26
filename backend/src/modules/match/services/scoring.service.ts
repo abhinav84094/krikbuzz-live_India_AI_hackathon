@@ -1,3 +1,6 @@
+
+export type MatchFormat = "T20" | "ODI" | "TEST";
+
 export interface BallInput {
   batsmanRuns: number;
 
@@ -28,18 +31,51 @@ export interface BallResult {
   score: ScoreState;
 }
 
+export interface InningsRules {
+  maxOvers: number | null;
+  maxWickets: number;
+  maxInnings: number;
+}
+
+export interface InningsCompletionInput {
+  format: MatchFormat;
+  score: ScoreState;
+  declared?: boolean;
+}
+
+export interface InningsCompletionResult {
+  isComplete: boolean;
+  reason: "all_out" | "overs_completed" | "declared" | null;
+}
+
+export const MATCH_FORMAT_RULES: Record<MatchFormat, InningsRules> = {
+  T20: {
+    maxOvers: 20,
+    maxWickets: 10,
+    maxInnings: 2,
+  },
+  ODI: {
+    maxOvers: 50,
+    maxWickets: 10,
+    maxInnings: 2,
+  },
+  TEST: {
+    maxOvers: null,
+    maxWickets: 10,
+    maxInnings: 4,
+  },
+};
+
 export function processBall(
   ball: BallInput,
   currentScore: ScoreState
 ): BallResult {
-
   const {
     batsmanRuns,
     extras,
     isWicket,
   } = ball;
 
-  // Calculate extras
   const totalExtras =
     extras.wides +
     extras.noBalls +
@@ -47,32 +83,26 @@ export function processBall(
     extras.legByes +
     extras.penalty;
 
-  // Total runs scored on this delivery
   const totalRuns = batsmanRuns + totalExtras;
 
-  // Wide and no-ball are illegal deliveries
+  // Wides and no-balls do not count as legal deliveries.
   const isLegalDelivery =
     extras.wides === 0 &&
     extras.noBalls === 0;
 
-  // Calculate updated legal balls
   const legalBalls =
     currentScore.legalBalls +
     (isLegalDelivery ? 1 : 0);
 
-  // Calculate updated score
   const updatedRuns =
     currentScore.totalRuns + totalRuns;
 
   const updatedWickets =
     currentScore.wickets + (isWicket ? 1 : 0);
 
-  // Calculate overs
   const overNumber = Math.floor(legalBalls / 6);
-
   const ballInOver = legalBalls % 6;
 
-  // Calculate run rate
   const runRate =
     legalBalls > 0
       ? Number(
@@ -86,11 +116,79 @@ export function processBall(
     overNumber,
     ballInOver,
     runRate,
-
     score: {
       totalRuns: updatedRuns,
       wickets: updatedWickets,
       legalBalls,
     },
   };
+}
+
+/**
+ * Returns the maximum legal balls allowed in an innings.
+ * Test matches have no fixed over limit.
+ */
+export function getMaximumLegalBalls(
+  format: MatchFormat
+): number | null {
+  const maxOvers = MATCH_FORMAT_RULES[format].maxOvers;
+
+  return maxOvers === null ? null : maxOvers * 6;
+}
+
+/**
+ * Determines whether an innings has ended.
+ */
+export function checkInningsCompletion(
+  input: InningsCompletionInput
+): InningsCompletionResult {
+  const { format, score, declared = false } = input;
+
+  const rules = MATCH_FORMAT_RULES[format];
+
+  if (score.wickets >= rules.maxWickets) {
+    return {
+      isComplete: true,
+      reason: "all_out",
+    };
+  }
+
+  if (declared && format === "TEST") {
+    return {
+      isComplete: true,
+      reason: "declared",
+    };
+  }
+
+  const maximumBalls = getMaximumLegalBalls(format);
+
+  if (
+    maximumBalls !== null &&
+    score.legalBalls >= maximumBalls
+  ) {
+    return {
+      isComplete: true,
+      reason: "overs_completed",
+    };
+  }
+
+  return {
+    isComplete: false,
+    reason: null,
+  };
+}
+
+/**
+ * Checks whether the batting team has reached the target.
+ * Target represents the total runs required to win.
+ */
+export function hasReachedTarget(
+  totalRuns: number,
+  target?: number
+): boolean {
+  if (target === undefined) {
+    return false;
+  }
+
+  return totalRuns >= target;
 }
