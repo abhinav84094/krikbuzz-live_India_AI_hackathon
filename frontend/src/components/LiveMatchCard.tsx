@@ -196,18 +196,36 @@ export default function LiveMatchCard({ initialMatch }: Props) {
             }
 
             if (event.type === "chat") {
-              const incoming = event.data;
+  const incoming = event.data;
 
-              if (
-                incoming &&
-                typeof incoming._id === "string" &&
-                typeof incoming.message === "string"
-              ) {
-                setIncomingChatMessage(incoming as ChatMessage);
-              }
+  if (
+    incoming &&
+    typeof incoming._id === "string" &&
+    typeof incoming.message === "string"
+  ) {
+    const normalizedMessage: ChatMessage = {
+      _id: incoming._id,
+      matchId: event.matchId,
+      userId: {
+        _id:
+          typeof incoming.userId === "string"
+            ? incoming.userId
+            : incoming.userId?._id || "",
+        name:
+          typeof incoming.userId === "object"
+            ? incoming.userId?.name || "Fan"
+            : "Fan",
+      },
+      message: incoming.message,
+      createdAt: new Date(incoming.createdAt).toISOString(),
+      updatedAt: new Date(incoming.createdAt).toISOString(),
+    };
 
-              return;
-            }
+    setIncomingChatMessage(normalizedMessage);
+  }
+
+  return;
+}
 
             if (
               event.type === "match_started" ||

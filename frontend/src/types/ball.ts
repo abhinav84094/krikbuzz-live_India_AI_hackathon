@@ -63,11 +63,14 @@ export interface ChatEvent {
   matchId: string;
   data: {
     _id: string;
-    matchId: string;
-    userId: {
-      _id?: string;
-      name?: string;
-    };
+    matchId?: string;
+    userId:
+      | string
+      | {
+          _id?: string;
+          name?: string;
+        };
+    name?: string;
     message: string;
     createdAt: string;
   };
